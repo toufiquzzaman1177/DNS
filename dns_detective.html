@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="bn" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DNS Detective (ডিএনএস গোয়েন্দা) - Interactive DNS Visualizer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Hind Siliguri for clean Bengali + Inter & JetBrains Mono for technical terms -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome for crisp network icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Hind Siliguri"', '"Inter"', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    colors: {
+                        cyber: {
+                            950: '#060913',
+                            900: '#0b1120',
+                            800: '#111827',
+                            700: '#1e293b',
+                            accent: '#38bdf8',
+                            glow: '#0ea5e9',
+                            success: '#10b981',
+                            warning: '#f59e0b',
+                            danger: '#f43f5e'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #060913;
+            color: #f1f5f9;
+            font-family: 'Hind Siliguri', 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        /* Subtle cyber grid background */
+        .bg-cyber-grid {
+            background-size: 36px 36px;
+            background-image: 
+                linear-gradient(to right, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+        }
+
+        /* Detective character floating & smooth gliding */
+        #detective-actor {
+            transition: left 0.85s cubic-bezier(0.34, 1.56, 0.64, 1), top 0.85s cubic-bezier(0.34, 1.56, 0.64, 1);
+            will-change: left, top;
+            z-index: 30;
+        }
+
+        @keyframes floatBob {
+            0%, 100% { transform: translate(-50%, -50%) translateY(0px); }
+            50% { transform: translate(-50%, -50%) translateY(-6px); }
+        }
+
+        .detective-bob {
+            animation: floatBob 2.2s ease-in-out infinite;
+        }
+
+        /* Active Node Glow */
+        .node-card {
+            transition: all 0.35s ease;
+        }
+        .node-active {
+            border-color: #38bdf8 !important;
+            box-shadow: 0 0 25px rgba(56, 189, 248, 0.4), inset 0 0 12px rgba(56, 189, 248, 0.15);
+            transform: scale(1.04);
+            background-color: rgba(15, 23, 42, 0.95);
+        }
+        .node-visited {
+            border-color: rgba(56, 189, 248, 0.45);
+        }
+        .node-hit {
+            border-color: #10b981 !important;
+            box-shadow: 0 0 28px rgba(16, 185, 129, 0.45), inset 0 0 12px rgba(16, 185, 129, 0.2);
+        }
+        .node-miss {
+            border-color: #f59e0b !important;
+        }
+
+        /* SVG animated dashed path */
+        .connection-line {
+            stroke: #1e293b;
+            stroke-width: 2.5;
+            fill: none;
+            transition: stroke 0.4s ease;
+        }
+        .connection-line-active {
+            stroke: #38bdf8;
+            stroke-width: 3;
+            stroke-dasharray: 8 6;
+            animation: dashFlow 1s linear infinite;
+            filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.6));
+        }
+        .connection-line-success {
+            stroke: #10b981;
+            stroke-width: 3;
+            stroke-dasharray: 8 6;
+            animation: dashFlowReverse 1s linear infinite;
+            filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.6));
+        }
+
+        @keyframes dashFlow {
+            to { stroke-dashoffset: -28; }
+        }
+        @keyframes dashFlowReverse {
+            to { stroke-dashoffset: 28; }
+        }
+
+        /* Presentation Mode Enhancements */
+        body.presentation-mode {
+            font-size: 1.12rem;
+        }
+        body.presentation-mode .pres-text-lg {
+            font-size: 1.25rem !important;
+            line-height: 1.75rem !important;
+        }
+        body.presentation-mode .pres-hide {
+            display: none !important;
+        }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0b1120;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #334155;
+        }
+    </style>
+</head>
+<body class="bg-cyber-grid min-h-screen flex flex-col selection:bg-sky-500 selection:text-white">
+
+    <!-- Top Navigation Bar -->
+    <header class="border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand Title -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-xl shadow-lg shadow-sky-500/20">
+                    🕵️‍♂️
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-xl sm:text-2xl font-bold bg-gradient-to-r from-sky-400 via-cyan-300 to-indigo-400 bg-clip-text text-transparent">
+                            DNS Detective
+                        </h1>
+                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                            ডিএনএস গোয়েন্দা
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400 hidden sm:block">কীভাবে Domain Name থেকে IP Address খুঁজে বের হয় — লাইভ ভিজ্যুয়াল অ্যানিমেশন</p>
+                </div>
+            </div>
+
+            <!-- Action Buttons (Presentation Mode & Learning Guide) -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <button id="btn-open-guide" class="px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-sm font-medium flex items-center gap-2 transition cursor-pointer">
+                    <i class="fa-solid fa-graduation-cap"></i>
+                    <span>কী শিখব (Presentation Deck)</span>
+                </button>
+                <button id="btn-presentation-mode" title="প্রজেক্টর বা স্ক্রিন শেয়ারিংয়ের জন্য বড় ফন্ট মোড" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-medium flex items-center gap-2 transition cursor-pointer">
+                    <i class="fa-solid fa-display text-sky-400"></i>
+                    <span class="hidden md:inline">Presentation Mode</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-5 flex flex-col gap-5">
+
+        <!-- Control Panel Card -->
+        <section class="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl backdrop-blur-sm">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+                
+                <!-- Domain Input & Quick Presets -->
+                <div class="lg:col-span-5 flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between">
+                        <label for="domain-input" class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            ১. ডোমেইন নাম লিখুন (Domain Name)
+                        </label>
+                        <div class="flex items-center gap-1.5 text-xs">
+                            <span class="text-slate-500">উদাহরণ:</span>
+                            <button type="button" class="preset-domain text-sky-400 hover:underline font-mono cursor-pointer" data-domain="google.com">google.com</button>
+                            <span class="text-slate-700">•</span>
+                            <button type="button" class="preset-domain text-sky-400 hover:underline font-mono cursor-pointer" data-domain="github.com">github.com</button>
+                            <span class="text-slate-700">•</span>
+                            <button type="button" class="preset-domain text-sky-400 hover:underline font-mono cursor-pointer" data-domain="wikipedia.org">wikipedia.org</button>
+                            <span class="text-slate-700 hidden sm:inline">•</span>
+                            <button type="button" class="preset-domain text-sky-400 hover:underline font-mono hidden sm:inline cursor-pointer" data-domain="bangladesh.gov.bd">bangladesh.gov.bd</button>
+                        </div>
+                    </div>
+                    <div class="relative flex items-center">
+                        <span class="absolute left-3.5 text-slate-400">
+                            <i class="fa-solid fa-globe"></i>
+                        </span>
+                        <input 
+                            type="text" 
+                            id="domain-input" 
+                            value="google.com" 
+                            placeholder="যেমন: google.com বা facebook.com"
+                            class="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 rounded-xl font-mono text-sm sm:text-base text-white outline-none transition"
+                        >
+                    </div>
+                </div>
+
+                <!-- Record Type & Cache Scenario -->
+                <div class="lg:col-span-4 grid grid-cols-2 gap-3">
+                    <!-- Record Type -->
+                    <div class="flex flex-col gap-1.5">
+                        <label for="record-type" class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            ২. রেকর্ড টাইপ (Record)
+                        </label>
+                        <select id="record-type" class="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 focus:border-sky-500 rounded-xl font-mono text-sm text-white outline-none cursor-pointer">
+                            <option value="A">A (IPv4 Address)</option>
+                            <option value="AAAA">AAAA (IPv6 Address)</option>
+                            <option value="MX">MX (Mail Server)</option>
+                            <option value="NS">NS (Name Server)</option>
+                        </select>
+                    </div>
+
+                    <!-- Cache Simulation Mode -->
+                    <div class="flex flex-col gap-1.5">
+                        <label for="cache-mode" class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            ৩. যাত্রার ধরন (Mode)
+                        </label>
+                        <select id="cache-mode" class="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 focus:border-sky-500 rounded-xl text-sm text-white outline-none cursor-pointer">
+                            <option value="miss">Full Journey (Cache Miss)</option>
+                            <option value="browser_hit">Browser Cache Hit ⚡</option>
+                            <option value="os_hit">OS Cache Hit ⚡</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Primary Action Buttons -->
+                <div class="lg:col-span-3 flex items-center gap-2">
+                    <button id="btn-start" class="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-semibold shadow-lg shadow-sky-500/25 flex items-center justify-center gap-2 transition cursor-pointer">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <span>তদন্ত শুরু করুন</span>
+                    </button>
+                    <button id="btn-next-step" disabled title="পরবর্তী ধাপ (Step-by-Step)" class="py-2.5 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-sky-300 border border-slate-700 font-semibold transition cursor-pointer">
+                        <i class="fa-solid fa-forward-step"></i>
+                    </button>
+                    <button id="btn-reset" title="রিসেট করুন" class="py-2.5 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer">
+                        <i class="fa-solid fa-rotate-right"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Secondary Playback Options Bar -->
+            <div class="mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+                <div class="flex flex-wrap items-center gap-4">
+                    <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                        <input type="checkbox" id="step-by-step-toggle" class="rounded bg-slate-800 border-slate-600 text-sky-500 focus:ring-sky-500">
+                        <span class="text-slate-300 font-medium">Step-by-Step মোড (ক্লিক করে এক ধাপ করে আগান)</span>
+                    </label>
+                    <div class="flex items-center gap-2">
+                        <span>গতি (Speed):</span>
+                        <input type="range" id="speed-slider" min="0.5" max="2" step="0.25" value="1" class="w-24 accent-sky-500 cursor-pointer">
+                        <span id="speed-label" class="font-mono text-sky-400">1.0x</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span>Cloudflare DoH Live API সংযুক্ত (আসল DNS ডাটা সহ)</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Main Interactive Stage + Live Explanation Sidebar -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+            
+            <!-- LEFT / CENTER: Visual DNS Network Map (8 cols on XL) -->
+            <section class="xl:col-span-8 bg-slate-900/75 border border-slate-800 rounded-2xl p-4 sm:p-6 relative flex flex-col justify-between min-h-[540px] shadow-xl overflow-hidden">
+                
+                <!-- Top Stage Header & Progress Pills -->
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4 z-10">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-mono text-sky-300" id="stage-status-badge">
+                            Status: Ready (অপেক্ষমাণ)
+                        </span>
+                        <span id="tld-badge" class="px-2.5 py-1 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-xs font-mono text-indigo-300">
+                            TLD: .com
+                        </span>
+                    </div>
+                    <!-- Live TTL Cache Pill (visible when cached) -->
+                    <div id="live-ttl-pill" class="hidden items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-mono">
+                        <i class="fa-solid fa-stopwatch animate-spin" style="animation-duration: 4s;"></i>
+                        <span>Cached TTL: <strong id="ttl-countdown">300</strong>s</span>
+                    </div>
+                </div>
+
+                <!-- Interactive Visual Map Container -->
+                <div id="network-stage" class="relative w-full flex-1 min-h-[430px] select-none my-auto">
+                    
+                    <!-- SVG Connection Lines Layer -->
+                    <svg id="connections-svg" class="absolute inset-0 w-full h-full pointer-events-none z-0"></svg>
+
+                    <!-- Animated Detective Character -->
+                    <div id="detective-actor" style="left: 14%; top: 20%;" class="detective-bob absolute pointer-events-none flex flex-col items-center">
+                        <div class="relative">
+                            <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-amber-500 via-yellow-400 to-sky-400 p-0.5 shadow-xl shadow-sky-500/40">
+                                <div class="w-full h-full rounded-full bg-slate-950 flex items-center justify-center text-2xl sm:text-3xl">
+                                    🕵️‍♂️
+                                </div>
+                            </div>
+                            <span id="detective-badge" class="absolute -bottom-1 -right-1 text-xs bg-sky-500 text-slate-950 font-bold px-1.5 py-0.2 rounded-full shadow">
+                                ?
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Network Nodes Grid (3 Rows Hierarchy) -->
+                    <div class="relative z-10 h-full flex flex-col justify-between gap-6 py-2">
+                        
+                        <!-- Row 1: Local Client Layer (Browser Cache -> OS Cache -> Recursive Resolver) -->
+                        <div class="grid grid-cols-3 gap-3 sm:gap-6 items-center">
+                            <!-- Node 1: Browser Cache -->
+                            <div id="node-browser" data-step="0" class="node-card bg-slate-950/90 border-2 border-slate-800 rounded-2xl p-3 sm:p-4 text-center relative">
+                                <div class="w-9 h-9 sm:w-11 sm:h-11 mx-auto rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center text-lg sm:text-xl mb-1.5">
+                                    <i class="fa-solid fa-window-maximize"></i>
+                                </div>
+                                <h3 class="font-bold text-xs sm:text-sm text-white">১. Browser Cache</h3>
+                                <p class="text-[11px] text-slate-400">ব্রাউজার ক্যাশ</p>
+                                <span id="status-browser" class="mt-1.5 inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-500">Idle</span>
+                            </div>
+
+                            <!-- Node 2: OS Cache -->
+                            <div id="node-os" data-step="1" class="node-card bg-slate-950/90 border-2 border-slate-800 rounded-2xl p-3 sm:p-4 text-center relative">
+                                <div class="w-9 h-9 sm:w-11 sm:h-11 mx-auto rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center text-lg sm:text-xl mb-1.5">
+                                    <i class="fa-solid fa-laptop-code"></i>
+                                </div>
+                                <h3 class="font-bold text-xs sm:text-sm text-white">২. OS Cache</h3>
+                                <p class="text-[11px] text-slate-400">অপারেটিং সিস্টেম</p>
+                                <span id="status-os" class="mt-1.5 inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-500">Idle</span>
+                            </div>
+
+                            <!-- Node 3: Recursive Resolver -->
+                            <div id="node-resolver" data-step="2" class="node-card bg-slate-950/90 border-2 border-slate-800 rounded-2xl p-3 sm:p-4 text-center relative">
+                                <div class="w-9 h-9 sm:w-11 sm:h-11 mx-auto rounded-xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center text-lg sm:text-xl mb-1.5">
+                                    <i class="fa-solid fa-server"></i>
+                                </div>
+                                <h3 class="font-bold text-xs sm:text-sm text-white">৩. Recursive Resolver</h3>
+                                <p class="text-[11px] text-slate-400">ISP / 1.1.1.1 / 8.8.8.8</p>
+                                <span id="status-resolver" class="mt-1.5 inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-500">Idle</span>
+                            </div>
+                        </div>
+
+                        <!-- Row 2: Global DNS Hierarchy (Authoritative <- TLD <- Root) -->
+                        <div class="grid grid-cols-3 gap-3 sm:gap-6 items-center">
+                            <!-- Node 6: Authoritative Server (Left for visual loop flow) -->
+                            <div id="node-auth" data-step="5" class="node-card bg-slate-950/90 border-2 border-slate-800 rounded-2xl p-3 sm:p-4 text-center relative">
+                                <div class="w-9 h-9 sm:w-11 sm:h-11 mx-auto rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-lg sm:text-xl mb-1.5">
+                                    <i class="fa-solid fa-database"></i>
+                                </div>
+                                <h3 class="font-bold text-xs sm:text-sm text-white">৬. Authoritative DNS</h3>
+                                <p id="auth-ns-label" class="text-[11px] text-slate-400 truncate">মূল রেকর্ড সার্ভার</p>
+                                <span id="status-auth" class="mt-1.5 inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-500">Idle</span>
+                            </div>
+
+                            <!-- Node 5: TLD Server (Middle) -->
+                            <div id="node-tld" data-step="4" class="node-card bg-slate-950/90 border-2 border-slate-800 rounded-2xl p-3 sm:p-4 text-center relative">
+                                <div class="w-9 h-9 sm:w-11 sm:h-11 mx-auto rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center text-lg sm:text-xl mb-1.5">
+                                    <i class="fa-solid fa-sitemap"></i>
+                                </div>
+                                <h3 class="font-bold text-xs sm:text-sm text-white">৫. TLD Server</h3>
+                                <p id="tld-node-sub" class="text-[11px] font-mono text-purple-300">.com সার্ভার</p>
+                                <span id="status-tld" class="mt-1.5 inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-500">Idle</span>
+                            </div>
+
+                            <!-- Node 4: Root Server (Right, directly below Resolver) -->
+                            <div id="node-root" data-step="3" class="node-card bg-slate-950/90 border-2 border-slate-800 rounded-2xl p-3 sm:p-4 text-center relative">
+                                <div class="w-9 h-9 sm:w-11 sm:h-11 mx-auto rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center text-lg sm:text-xl mb-1.5">
+                                    <i class="fa-solid fa-earth-americas"></i>
+                                </div>
+                                <h3 class="font-bold text-xs sm:text-sm text-white">৪. Root Server (.)</h3>
+                                <p class="text-[11px] text-slate-400">বিশ্বের ১৩টি রুট ক্লাস্টার</p>
+                                <span id="status-root" class="mt-1.5 inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-500">Idle</span>
+                            </div>
+                        </div>
+
+                        <!-- Row 3: Final IP Returned & Browser Connected -->
+                        <div class="flex justify-center">
+                            <div id="node-final" data-step="6" class="node-card w-full sm:w-2/3 bg-slate-950/95 border-2 border-slate-800 rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-4">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-xl">
+                                        <i class="fa-solid fa-circle-check"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="font-bold text-sm sm:text-base text-white">৭. IP ঠিকানা প্রাপ্তি ও ক্যাশিং (Resolved!)</h3>
+                                        <p id="final-ip-preview" class="text-xs font-mono text-slate-400">তদন্ত শেষ হলে আসল উত্তর এখানে দেখাবে...</p>
+                                    </div>
+                                </div>
+                                <span id="status-final" class="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-900 text-slate-500">Waiting</span>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </section>
+
+            <!-- RIGHT: Detective's Live Speech Bubble & Real DNS Result Panel (4 cols on XL) -->
+            <aside class="xl:col-span-4 flex flex-col gap-5">
+                
+                <!-- Detective Speech & Step Explanation Box -->
+                <div class="bg-gradient-to-b from-slate-900 to-slate-950 border border-sky-500/30 rounded-2xl p-5 shadow-xl relative overflow-hidden">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xl">🕵️‍♂️</span>
+                            <h2 class="font-bold text-base text-sky-300">গোয়েন্দার নোটবুক (Live Clues)</h2>
+                        </div>
+                        <span id="step-counter" class="text-xs font-mono px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                            ধাপ ০ / ৭
+                        </span>
+                    </div>
+
+                    <!-- Dynamic Speech Card -->
+                    <div id="detective-speech-box" class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 min-h-[155px] flex flex-col justify-between transition-all">
+                        <div>
+                            <div id="speech-title" class="font-bold text-base sm:text-lg text-white mb-1.5">
+                                স্বাগতম! আমি DNS Detective।
+                            </div>
+                            <p id="speech-body" class="pres-text-lg text-sm text-slate-300 leading-relaxed">
+                                উপরের বক্সে যেকোনো একটি ওয়েবসাইটের নাম (যেমন <code class="text-sky-400 font-mono">google.com</code>) লিখে <strong>"তদন্ত শুরু করুন"</strong> বাটনে ক্লিক করুন। আমি প্রতিটি সার্ভারে গিয়ে দেখাব কীভাবে IP ঠিকানা খুঁজে বের হয়!
+                            </p>
+                        </div>
+                        <div id="speech-tech-note" class="mt-3 pt-2.5 border-t border-slate-800/80 text-xs font-mono text-slate-400 flex items-center gap-2">
+                            <i class="fa-solid fa-terminal text-sky-400"></i>
+                            <span>Ready to query DNS hierarchy...</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Real-Time Cloudflare DoH Result Card -->
+                <div class="bg-slate-900/85 border border-slate-800 rounded-2xl p-5 shadow-xl flex-1 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-3">
+                            <h2 class="font-bold text-base text-white flex items-center gap-2">
+                                <i class="fa-solid fa-bolt text-amber-400"></i>
+                                <span>লাইভ DNS রেকর্ড (Real Data)</span>
+                            </h2>
+                            <span id="api-source-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                                Cloudflare DoH
+                            </span>
+                        </div>
+
+                        <!-- DNS Answers List -->
+                        <div id="dns-records-container" class="space-y-2 max-h-[210px] overflow-y-auto pr-1">
+                            <div class="text-xs text-slate-400 bg-slate-950/70 border border-slate-800/80 rounded-xl p-3.5 text-center">
+                                তদন্ত শুরু করলে Cloudflare DNS-over-HTTPS থেকে আসল রেকর্ড ও TTL এখানে লোড হবে।
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Raw JSON Toggle for Technical Demo -->
+                    <div class="mt-4 pt-3 border-t border-slate-800">
+                        <button id="btn-toggle-json" class="text-xs text-slate-400 hover:text-sky-400 flex items-center gap-1.5 transition cursor-pointer">
+                            <i class="fa-solid fa-code"></i>
+                            <span>Raw DNS JSON রেসপন্স দেখুন</span>
+                        </button>
+                        <pre id="raw-json-box" class="hidden mt-2 p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-emerald-300 overflow-x-auto max-h-36"></pre>
+                    </div>
+                </div>
+
+            </aside>
+        </div>
+
+        <!-- Quick Interactive Concept Strip (Always visible for Presentation Audience) -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-3.5">
+                <div class="flex items-center gap-2 text-sky-400 font-bold text-sm mb-1">
+                    <span class="font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-xs">A</span>
+                    <span>IPv4 Address Record</span>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed">ডোমেইন নামকে ৩২-বিটের IPv4 ঠিকানায় রূপান্তর করে। যেমন: <code class="text-slate-200 font-mono">142.250.190.46</code></p>
+            </div>
+            <div class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-3.5">
+                <div class="flex items-center gap-2 text-purple-400 font-bold text-sm mb-1">
+                    <span class="font-mono px-1.5 py-0.5 rounded bg-purple-500/15 text-xs">AAAA</span>
+                    <span>IPv6 Address Record</span>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed">আধুনিক ১২৮-বিটের IPv6 ঠিকানা নির্দেশ করে। যেমন: <code class="text-slate-200 font-mono">2404:6800:4003::200e</code></p>
+            </div>
+            <div class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-3.5">
+                <div class="flex items-center gap-2 text-amber-400 font-bold text-sm mb-1">
+                    <span class="font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-xs">MX</span>
+                    <span>Mail Exchange Record</span>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed">ওই ডোমেইনের ইমেইল কোন মেইল সার্ভারে যাবে তা নির্ধারণ করে। যেমন: <code class="text-slate-200 font-mono">smtp.google.com</code></p>
+            </div>
+            <div class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-3.5">
+                <div class="flex items-center gap-2 text-emerald-400 font-bold text-sm mb-1">
+                    <span class="font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-xs">NS & TTL</span>
+                    <span>Name Server & Cache Time</span>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed"><strong>NS</strong> মূল DNS সার্ভার চেনায়, আর <strong>TTL</strong> বলে দেয় কত সেকেন্ড তথ্যটি ক্যাশে জমা থাকবে।</p>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Educational Presentation Deck Modal ("কী শিখব") -->
+    <div id="learning-modal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-2xl">🎓</span>
+                    <div>
+                        <h2 class="text-lg sm:text-xl font-bold text-white">Presentation Deck: DNS কীভাবে কাজ করে?</h2>
+                        <p class="text-xs text-slate-400">প্রেজেন্টেশনে দর্শকদের বোঝানোর জন্য সহজ নোটস</p>
+                    </div>
+                </div>
+                <button id="btn-close-guide" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- Modal Tabs -->
+            <div class="flex border-b border-slate-800 bg-slate-950/40 px-4 pt-2 gap-2 overflow-x-auto">
+                <button class="deck-tab active px-4 py-2.5 text-sm font-semibold border-b-2 border-sky-400 text-sky-400 whitespace-nowrap cursor-pointer" data-tab="tab-hierarchy">
+                    ১. DNS Hierarchy (ধাপসমূহ)
+                </button>
+                <button class="deck-tab px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap cursor-pointer" data-tab="tab-caching">
+                    ২. Caching ও TTL কী?
+                </button>
+                <button class="deck-tab px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap cursor-pointer" data-tab="tab-records">
+                    ৩. Record Types (A, AAAA, MX, NS)
+                </button>
+            </div>
+
+            <!-- Modal Content Body -->
+            <div class="p-6 overflow-y-auto space-y-4 text-sm sm:text-base text-slate-300 leading-relaxed">
+                
+                <!-- Tab 1: Hierarchy -->
+                <div id="tab-hierarchy" class="deck-panel space-y-4">
+                    <div class="p-4 rounded-xl bg-sky-500/10 border border-sky-500/25">
+                        <h3 class="font-bold text-sky-300 text-lg mb-1">DNS হলো ইন্টারনেটের ফোনবুক!</h3>
+                        <p>মানুষ হিসেবে আমরা <code class="text-white font-mono">google.com</code> মনে রাখতে পারি, কিন্তু কম্পিউটার চেনে শুধু সংখ্যা বা IP Address (যেমন <code class="text-white font-mono">142.250.190.46</code>)। এই নাম থেকে IP খুঁজে বের করার প্রক্রিয়াই হলো DNS Resolution।</p>
+                    </div>
+                    <ul class="space-y-2.5">
+                        <li class="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                            <strong class="text-white">১. Browser & OS Cache:</strong> প্রথমে আপনার নিজের ব্রাউজার এবং কম্পিউটারের মেমোরিতে খোঁজা হয় আগে কখনো এই সাইটে গিয়েছিলেন কি না।
+                        </li>
+                        <li class="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                            <strong class="text-indigo-300">২. Recursive Resolver (ISP / 8.8.8.8 / 1.1.1.1):</strong> নিজের কাছে না পেলে আপনার পক্ষ হয়ে পুরো ইন্টারনেট ঘুরে IP খুঁজে আনার দায়িত্ব নেয় এই গোয়েন্দা সার্ভার।
+                        </li>
+                        <li class="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                            <strong class="text-amber-300">৩. Root Server (.):</strong> সে সরাসরি IP জানে না, তবে ডোমেইনের শেষ অংশ (<code class="font-mono">.com</code> বা <code class="font-mono">.org</code>) দেখে সঠিক TLD সার্ভারের ঠিকানা দেয়।
+                        </li>
+                        <li class="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                            <strong class="text-purple-300">৪. TLD (Top-Level Domain) Server:</strong> যেমন <code class="font-mono">.com</code> সার্ভার। সে বলে দেয় ওই নির্দিষ্ট ডোমেইনটির মূল মালিক বা Authoritative Server কোথায় আছে।
+                        </li>
+                        <li class="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                            <strong class="text-emerald-300">৫. Authoritative Name Server:</strong> এটিই চূড়ান্ত ঠিকানা! এখানেই ডোমেইনটির আসল IP রেকর্ড সংরক্ষিত থাকে।
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- Tab 2: Caching & TTL -->
+                <div id="tab-caching" class="deck-panel hidden space-y-4">
+                    <div class="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+                        <h3 class="font-bold text-emerald-300 text-lg mb-1">ক্যাশিং (Caching) কেন এত গুরুত্বপূর্ণ?</h3>
+                        <p>প্রতিবার ওয়েবসাইট লোড করার সময় যদি Root → TLD → Authoritative সার্ভারে যেতে হতো, তবে ইন্টারনেট অনেক ধীরগতির হয়ে যেত। তাই একবার IP খুঁজে পেলে Browser, OS এবং ISP সেটি সাময়িকভাবে জমা (Cache) রাখে।</p>
+                    </div>
+                    <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                        <h4 class="font-bold text-amber-300 text-base">TTL (Time-To-Live) কী?</h4>
+                        <p>TTL হলো একটি কাউন্টডাউন টাইমার (সেকেন্ডে হিসাব হয়)। যেমন <code class="font-mono text-emerald-400">TTL = 300</code> মানে হলো: <strong>"এই IP ঠিকানাটি আগামী ৩০০ সেকেন্ড (৫ মিনিট) পর্যন্ত ক্যাশে বৈধ থাকবে।"</strong></p>
+                        <p class="text-xs text-slate-400">৩০০ সেকেন্ড শেষ হয়ে গেলে ক্যাশ মুছে যাবে এবং পরের বার আবার নতুন করে Authoritative সার্ভার থেকে আপডেট তথ্য আনতে হবে।</p>
+                    </div>
+                </div>
+
+                <!-- Tab 3: Record Types -->
+                <div id="tab-records" class="deck-panel hidden grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="p-4 rounded-xl bg-slate-950 border border-slate-800">
+                        <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono font-bold text-xs">A Record</span>
+                        <h4 class="font-bold text-white mt-2">IPv4 ঠিকানা</h4>
+                        <p class="text-xs text-slate-400 mt-1">সবচেয়ে ব্যবহৃত রেকর্ড। ডোমেইনকে ৩২-বিটের IPv4 অ্যাড্রেসের সাথে যুক্ত করে।</p>
+                    </div>
+                    <div class="p-4 rounded-xl bg-slate-950 border border-slate-800">
+                        <span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-mono font-bold text-xs">AAAA Record</span>
+                        <h4 class="font-bold text-white mt-2">IPv6 ঠিকানা</h4>
+                        <p class="text-xs text-slate-400 mt-1">নতুন প্রজন্মের ১২৮-বিটের IPv6 ঠিকানার সাথে ডোমেইন যুক্ত করে (Quad-A রেকর্ড)।</p>
+                    </div>
+                    <div class="p-4 rounded-xl bg-slate-950 border border-slate-800">
+                        <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono font-bold text-xs">MX Record</span>
+                        <h4 class="font-bold text-white mt-2">Mail Exchange</h4>
+                        <p class="text-xs text-slate-400 mt-1">আপনার ডোমেইনের ইমেইল (যেমন info@domain.com) কোন সার্ভারে ডেলিভারি হবে তা ঠিক করে।</p>
+                    </div>
+                    <div class="p-4 rounded-xl bg-slate-950 border border-slate-800">
+                        <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono font-bold text-xs">NS Record</span>
+                        <h4 class="font-bold text-white mt-2">Name Server</h4>
+                        <p class="text-xs text-slate-400 mt-1">কোন কোম্পানির DNS সার্ভার (যেমন Cloudflare বা AWS Route53) এই ডোমেইনটি নিয়ন্ত্রণ করছে তা জানায়।</p>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * DNS Detective - Interactive DNS Resolution Visualizer
+         * Uses Cloudflare DNS-over-HTTPS (DoH) API for live DNS records + rich Bengali educational animations.
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            // DOM Elements
+            const domainInput = document.getElementById('domain-input');
+            const recordTypeSelect = document.getElementById('record-type');
+            const cacheModeSelect = document.getElementById('cache-mode');
+            const btnStart = document.getElementById('btn-start');
+            const btnNextStep = document.getElementById('btn-next-step');
+            const btnReset = document.getElementById('btn-reset');
+            const stepByStepToggle = document.getElementById('step-by-step-toggle');
+            const speedSlider = document.getElementById('speed-slider');
+            const speedLabel = document.getElementById('speed-label');
+
+            const detectiveActor = document.getElementById('detective-actor');
+            const detectiveBadge = document.getElementById('detective-badge');
+            const connectionsSvg = document.getElementById('connections-svg');
+            const networkStage = document.getElementById('network-stage');
+
+            const speechTitle = document.getElementById('speech-title');
+            const speechBody = document.getElementById('speech-body');
+            const speechTechNote = document.getElementById('speech-tech-note');
+            const stepCounter = document.getElementById('step-counter');
+            const stageStatusBadge = document.getElementById('stage-status-badge');
+            const tldBadge = document.getElementById('tld-badge');
+            const tldNodeSub = document.getElementById('tld-node-sub');
+            const authNsLabel = document.getElementById('auth-ns-label');
+            const finalIpPreview = document.getElementById('final-ip-preview');
+
+            const dnsRecordsContainer = document.getElementById('dns-records-container');
+            const apiSourceBadge = document.getElementById('api-source-badge');
+            const rawJsonBox = document.getElementById('raw-json-box');
+            const btnToggleJson = document.getElementById('btn-toggle-json');
+
+            const liveTtlPill = document.getElementById('live-ttl-pill');
+            const ttlCountdownEl = document.getElementById('ttl-countdown');
+
+            // Node IDs mapping
+            const nodeIds = [
+                'node-browser',
+                'node-os',
+                'node-resolver',
+                'node-root',
+                'node-tld',
+                'node-auth',
+                'node-final'
+            ];
+
+            // Simulation State
+            let isRunning = false;
+            let currentStepIndex = -1;
+            let stepsData = [];
+            let autoTimer = null;
+            let ttlInterval = null;
+            let liveDnsData = null;
+
+            // Helper: Sanitize domain input
+            function cleanDomain(raw) {
+                let d = raw.trim().toLowerCase();
+                d = d.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/\.$/, '');
+                return d || 'google.com';
+            }
+
+            // Helper: Extract TLD (e.g., .com, .org, .bd)
+            function extractTld(domain) {
+                const parts = domain.split('.');
+                if (parts.length < 2) return '.com';
+                return '.' + parts[parts.length - 1];
+            }
+
+            // Draw SVG connector lines between the 7 nodes dynamically based on responsive layout
+            function drawConnections(activeEdgeIndex = -1, isSuccessReturn = false) {
+                const stageRect = networkStage.getBoundingClientRect();
+                if (stageRect.width === 0 || stageRect.height === 0) return;
+
+                const getCenter = (id) => {
+                    const el = document.getElementById(id);
+                    const rect = el.getBoundingClientRect();
+                    return {
+                        x: rect.left - stageRect.left + rect.width / 2,
+                        y: rect.top - stageRect.top + rect.height / 2
+                    };
+                };
+
+                const points = nodeIds.map(getCenter);
+                // Path edges: 0->1, 1->2, 2->3, 3->4, 4->5, 5->6
+                let svgHtml = '';
+                for (let i = 0; i < points.length - 1; i++) {
+                    const p1 = points[i];
+                    const p2 = points[i + 1];
+                    let cls = 'connection-line';
+                    if (i === activeEdgeIndex) {
+                        cls += isSuccessReturn ? ' connection-line-success' : ' connection-line-active';
+                    }
+                    svgHtml += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="${cls}" />`;
+                }
+                connectionsSvg.innerHTML = svgHtml;
+            }
+
+            // Move Detective icon smoothly over a target node
+            function moveDetectiveToNode(nodeId, badgeText = '?') {
+                const stageRect = networkStage.getBoundingClientRect();
+                const nodeEl = document.getElementById(nodeId);
+                if (!nodeEl || stageRect.width === 0) return;
+
+                const rect = nodeEl.getBoundingClientRect();
+                const centerX = rect.left - stageRect.left + rect.width / 2;
+                const topY = rect.top - stageRect.top + 8;
+
+                detectiveActor.style.left = `${centerX}px`;
+                detectiveActor.style.top = `${topY}px`;
+                detectiveBadge.textContent = badgeText;
+            }
+
+            // Fetch real DNS records from Cloudflare DNS-over-HTTPS (DoH) API
+            async function fetchRealDns(domain, type) {
+                const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=${encodeURIComponent(type)}`;
+                try {
+                    const response = await fetch(url, {
+                        headers: { 'Accept': 'application/dns-json' }
+                    });
+                    if (!response.ok) throw new Error('Network response error');
+                    const data = await response.json();
+
+                    if (data.Answer && data.Answer.length > 0) {
+                        return {
+                            source: 'Cloudflare Live DoH',
+                            isLive: true,
+                            records: data.Answer.map(ans => ({
+                                name: ans.name.replace(/\.$/, ''),
+                                type: type,
+                                ttl: ans.TTL || 300,
+                                data: ans.data.replace(/\.$/, '')
+                            })),
+                            raw: data
+                        };
+                    } else if (data.Authority && data.Authority.length > 0) {
+                        return {
+                            source: 'Cloudflare DoH (Authority)',
+                            isLive: true,
+                            records: data.Authority.map(auth => ({
+                                name: auth.name.replace(/\.$/, ''),
+                                type: 'SOA/NS',
+                                ttl: auth.TTL || 300,
+                                data: auth.data.replace(/\.$/, '')
+                            })),
+                            raw: data
+                        };
+                    }
+                    throw new Error('No direct answer records');
+                } catch (err) {
+                    // Graceful fallback mock records if offline or NXDOMAIN
+                    const fallbackMap = {
+                        'A': { data: '142.250.190.46', ttl: 300 },
+                        'AAAA': { data: '2404:6800:4003:c02::64', ttl: 300 },
+                        'MX': { data: `10 smtp.${domain}`, ttl: 600 },
+                        'NS': { data: `ns1.${domain}`, ttl: 3600 }
+                    };
+                    const mock = fallbackMap[type] || fallbackMap['A'];
+                    return {
+                        source: 'Simulated Fallback',
+                        isLive: false,
+                        records: [{
+                            name: domain,
+                            type: type,
+                            ttl: mock.ttl,
+                            data: mock.data
+                        }],
+                        raw: { Status: 0, Note: 'Offline/Fallback Simulated Data', Answer: [mock] }
+                    };
+                }
+            }
+
+            // Render fetched DNS records into the right-hand card
+            function renderDnsRecordsPanel(dnsResult) {
+                apiSourceBadge.textContent = dnsResult.source;
+                apiSourceBadge.className = dnsResult.isLive
+                    ? 'text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                    : 'text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30';
+
+                dnsRecordsContainer.innerHTML = dnsResult.records.map(rec => `
+                    <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-col gap-1">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-300">
+                                ${rec.type} Record
+                            </span>
+                            <span class="text-[11px] font-mono text-amber-300">
+                                TTL: ${rec.ttl}s
+                            </span>
+                        </div>
+                        <div class="font-mono text-sm text-emerald-300 break-all mt-1 select-all">
+                            ${rec.data}
+                        </div>
+                        <div class="text-[11px] font-mono text-slate-500 truncate">
+                            Domain: ${rec.name}
+                        </div>
+                    </div>
+                `).join('');
+
+                rawJsonBox.textContent = JSON.stringify(dnsResult.raw, null, 2);
+            }
+
+            // Start live TTL countdown timer
+            function startTtlCountdown(initialTtl) {
+                if (ttlInterval) clearInterval(ttlInterval);
+                let remaining = initialTtl;
+                ttlCountdownEl.textContent = remaining;
+                liveTtlPill.classList.remove('hidden');
+                liveTtlPill.classList.add('inline-flex');
+
+                ttlInterval = setInterval(() => {
+                    remaining--;
+                    if (remaining <= 0) {
+                        clearInterval(ttlInterval);
+                        ttlCountdownEl.textContent = '0 (Expired!)';
+                    } else {
+                        ttlCountdownEl.textContent = remaining;
+                    }
+                }, 1000);
+            }
+
+            // Build the narrative steps based on domain, record type, cache mode, and fetched answer
+            function buildSimulationSteps(domain, recordType, cacheMode, dnsResult) {
+                const tld = extractTld(domain);
+                const primaryAnswer = dnsResult.records[0]?.data || '142.250.190.46';
+                const ttl = dnsResult.records[0]?.ttl || 300;
+
+                // Scenario A: Browser Cache Hit
+                if (cacheMode === 'browser_hit') {
+                    return [
+                        {
+                            nodeId: 'node-browser',
+                            statusElId: 'status-browser',
+                            statusText: 'CACHE HIT! ⚡',
+                            nodeClass: 'node-hit',
+                            edgeIndex: -1,
+                            badge: '⚡',
+                            title: 'ধাপ ১: Browser Cache-এ পাওয়া গেছে! (Cache Hit)',
+                            body: `দারুণ! আপনি কিছুক্ষণ আগেই <code class="text-sky-300 font-mono">${domain}</code> ভিজিট করেছিলেন। ব্রাউজার নিজের মেমোরিতেই এর <strong>${recordType}</strong> রেকর্ড (<code class="text-emerald-300 font-mono">${primaryAnswer}</code>) খুঁজে পেয়েছে! বাইরের কোনো সার্ভারে যাওয়ার প্রয়োজনই পড়েনি।`,
+                            tech: `LOCAL HIT: Browser Memory Cache | TTL Remaining: ${ttl}s`
+                        },
+                        {
+                            nodeId: 'node-final',
+                            statusElId: 'status-final',
+                            statusText: 'Fast Connected',
+                            nodeClass: 'node-hit',
+                            edgeIndex: -1,
+                            isFinal: true,
+                            badge: '✓',
+                            title: 'ফলাফল: মাত্র ১ মিলিসেকেন্ডে সংযোগ সফল!',
+                            body: `ক্যাশিং (Caching)-এর কারণে সময় ও ব্যান্ডউইথ দুটোই বেঁচে গেল। যতক্ষণ <strong>TTL (${ttl} সেকেন্ড)</strong> শেষ না হচ্ছে, ব্রাউজার এই ক্যাশ থেকেই কাজ চালাবে।`,
+                            tech: `Resolved: ${domain} -> ${primaryAnswer} (0 Network Hops)`
+                        }
+                    ];
+                }
+
+                // Scenario B: OS Cache Hit
+                if (cacheMode === 'os_hit') {
+                    return [
+                        {
+                            nodeId: 'node-browser',
+                            statusElId: 'status-browser',
+                            statusText: 'Cache Miss',
+                            nodeClass: 'node-miss',
+                            edgeIndex: 0,
+                            badge: '✗',
+                            title: 'ধাপ ১: Browser Cache পরীক্ষা (Cache Miss)',
+                            body: `ব্রাউজারের নিজস্ব ক্যাশে <code class="text-sky-300 font-mono">${domain}</code>-এর ঠিকানা পাওয়া যায়নি। তাই গোয়েন্দা এখন অপারেটিং সিস্টেম (Windows/macOS/Linux)-কে জিজ্ঞেস করতে যাচ্ছে।`,
+                            tech: `QUERY: Browser Cache -> Not Found (Miss)`
+                        },
+                        {
+                            nodeId: 'node-os',
+                            statusElId: 'status-os',
+                            statusText: 'OS CACHE HIT! ⚡',
+                            nodeClass: 'node-hit',
+                            edgeIndex: -1,
+                            badge: '⚡',
+                            title: 'ধাপ ২: OS Cache-এ পাওয়া গেছে! (Cache Hit)',
+                            body: `অপারেটিং সিস্টেমের DNS Resolver Cache-এ <code class="text-sky-300 font-mono">${domain}</code>-এর রেকর্ড জমা ছিল! উত্তর: <code class="text-emerald-300 font-mono">${primaryAnswer}</code>। ইন্টারনেটে যাওয়ার আগেই সমাধান হয়ে গেল!`,
+                            tech: `LOCAL HIT: OS DNS Stub Resolver Cache | TTL: ${ttl}s`
+                        },
+                        {
+                            nodeId: 'node-final',
+                            statusElId: 'status-final',
+                            statusText: 'Connected',
+                            nodeClass: 'node-hit',
+                            edgeIndex: -1,
+                            isFinal: true,
+                            badge: '✓',
+                            title: 'ফলাফল: OS Cache থেকে দ্রুত IP ফেরত এলো!',
+                            body: `অপারেটিং সিস্টেম উত্তরটি ব্রাউজারকে দিয়ে দিল এবং ব্রাউজারও সেটি নিজের ক্যাশে সেভ করে রাখল।`,
+                            tech: `Resolved: ${domain} (${recordType}) -> ${primaryAnswer}`
+                        }
+                    ];
+                }
+
+                // Scenario C: Full 7-Step Journey (Cache Miss)
+                return [
+                    {
+                        nodeId: 'node-browser',
+                        statusElId: 'status-browser',
+                        statusText: 'Cache Miss',
+                        nodeClass: 'node-miss',
+                        edgeIndex: 0,
+                        badge: '?',
+                        title: 'ধাপ ১: Browser Cache পরীক্ষা (ক্যাশ মিস)',
+                        body: `ইউজার ব্রাউজারে <code class="text-sky-300 font-mono">${domain}</code> লিখে এন্টার চাপলেন। গোয়েন্দা প্রথমে ব্রাউজারের ক্যাশ মেমোরি চেক করল, কিন্তু এখানে কোনো রেকর্ড নেই (Cache Miss)।`,
+                        tech: `STEP 1: Checking Chrome/Firefox local DNS cache -> MISS`
+                    },
+                    {
+                        nodeId: 'node-os',
+                        statusElId: 'status-os',
+                        statusText: 'Cache Miss',
+                        nodeClass: 'node-miss',
+                        edgeIndex: 1,
+                        badge: '?',
+                        title: 'ধাপ ২: OS Cache ও hosts ফাইল পরীক্ষা',
+                        body: `ব্রাউজার না পেয়ে অপারেটিং সিস্টেম (OS)-এর ক্যাশ ও <code class="font-mono text-slate-200">hosts</code> ফাইল চেক করা হলো। এখানেও <code class="text-sky-300 font-mono">${domain}</code>-এর ঠিকানা নেই। এবার লোকাল কম্পিউটারের বাইরে যেতে হবে!`,
+                        tech: `STEP 2: Checking OS DNS Cache -> MISS. Forwarding to Resolver...`
+                    },
+                    {
+                        nodeId: 'node-resolver',
+                        statusElId: 'status-resolver',
+                        statusText: 'Querying Root...',
+                        nodeClass: 'node-active',
+                        edgeIndex: 2,
+                        badge: '🕵️',
+                        title: 'ধাপ ৩: Recursive Resolver (ISP / 1.1.1.1 / 8.8.8.8)',
+                        body: `অনুরোধটি চলে এলো <strong>Recursive Resolver</strong>-এর কাছে। এর কাছেও ক্যাশ নেই, তবে সে কথা দিল: <em>"চিন্তা নেই, আমি পুরো ইন্টারনেট ঘুরে তোমার জন্য ${recordType} রেকর্ড খুঁজে আনছি!"</em>`,
+                        tech: `STEP 3: Recursive Resolver initiates iterative DNS queries`
+                    },
+                    {
+                        nodeId: 'node-root',
+                        statusElId: 'status-root',
+                        statusText: `Refer -> ${tld}`,
+                        nodeClass: 'node-active',
+                        edgeIndex: 3,
+                        badge: '.',
+                        title: 'ধাপ ৪: Root Server (.) এর কাছে জিজ্ঞাসাবাদ',
+                        body: `Recursive Resolver বিশ্বের সর্বোচ্চ স্তরের <strong>Root Server (.)</strong>-কে জিজ্ঞেস করল। রুট সার্ভার বলল: <em>"আমি সরাসরি ${domain}-এর IP জানি না, তবে এর শেষে <strong>${tld}</strong> আছে — তুমি ${tld} TLD সার্ভারের কাছে যাও!"</em>`,
+                        tech: `STEP 4: Root Server (.) -> Referral to ${tld} TLD Name Servers`
+                    },
+                    {
+                        nodeId: 'node-tld',
+                        statusElId: 'status-tld',
+                        statusText: 'Refer -> Auth NS',
+                        nodeClass: 'node-active',
+                        edgeIndex: 4,
+                        badge: tld,
+                        title: `ধাপ ৫: TLD Server (${tld}) এর দিকনির্দেশনা`,
+                        body: `গোয়েন্দা এবার <strong>${tld} TLD সার্ভার</strong>-এর কাছে গেল। সে ডোমেইন রেজিস্ট্রারের তথ্য দেখে বলল: <em>"এই ডোমেইনটির মূল রেকর্ড আছে <strong>ns1.${domain}</strong> (Authoritative Server)-এর কাছে!"</em>`,
+                        tech: `STEP 5: ${tld} TLD Server -> Referral to Authoritative NS`
+                    },
+                    {
+                        nodeId: 'node-auth',
+                        statusElId: 'status-auth',
+                        statusText: 'FOUND! 🎯',
+                        nodeClass: 'node-hit',
+                        edgeIndex: 5,
+                        isSuccessReturn: true,
+                        badge: '🎯',
+                        title: 'ধাপ ৬: Authoritative Name Server-এ আসল উত্তর!',
+                        body: `অবশেষে চূড়ান্ত ঠিকানা! <strong>Authoritative Server</strong> তার ডাটাবেস থেকে <code class="text-sky-300 font-mono">${domain}</code>-এর আসল <strong>${recordType}</strong> রেকর্ড খুঁজে বের করল: <code class="text-emerald-300 font-mono font-bold">${primaryAnswer}</code> (TTL: ${ttl}s)।`,
+                        tech: `STEP 6: Authoritative Answer -> ${primaryAnswer} (TTL=${ttl}s)`
+                    },
+                    {
+                        nodeId: 'node-final',
+                        statusElId: 'status-final',
+                        statusText: 'Cached & Ready',
+                        nodeClass: 'node-hit',
+                        edgeIndex: -1,
+                        isFinal: true,
+                        badge: '✓',
+                        title: 'ধাপ ৭: IP ফেরত এলো এবং ভবিষ্যতের জন্য ক্যাশ হলো!',
+                        body: `Resolver উত্তরটি ব্রাউজারকে পৌঁছে দিল এবং পরের <strong>${ttl} সেকেন্ড (TTL)</strong>-এর জন্য ক্যাশে জমা রাখল। এখন আপনার ব্রাউজার সরাসরি <code class="text-emerald-300 font-mono">${primaryAnswer}</code> ঠিকানায় ওয়েবসাইটটি লোড করছে!`,
+                        tech: `DONE: ${domain} [${recordType}] => ${primaryAnswer}`
+                    }
+                ];
+            }
+
+            // Reset visual board state
+            function resetBoard() {
+                if (autoTimer) clearTimeout(autoTimer);
+                if (ttlInterval) clearInterval(ttlInterval);
+                isRunning = false;
+                currentStepIndex = -1;
+
+                btnStart.disabled = false;
+                btnStart.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i><span>তদন্ত শুরু করুন</span>';
+                btnNextStep.disabled = true;
+
+                liveTtlPill.classList.add('hidden');
+                liveTtlPill.classList.remove('inline-flex');
+
+                const domain = cleanDomain(domainInput.value);
+                const tld = extractTld(domain);
+                tldBadge.textContent = `TLD: ${tld}`;
+                tldNodeSub.textContent = `${tld} সার্ভার`;
+                authNsLabel.textContent = `ns1.${domain}`;
+
+                nodeIds.forEach(id => {
+                    const el = document.getElementById(id);
+                    el.classList.remove('node-active', 'node-visited', 'node-hit', 'node-miss');
+                });
+
+                ['browser', 'os', 'resolver', 'root', 'tld', 'auth'].forEach(key => {
+                    const st = document.getElementById(`status-${key}`);
+                    st.textContent = 'Idle';
+                    st.className = 'mt-1.5 inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-500';
+                });
+
+                const finalSt = document.getElementById('status-final');
+                finalSt.textContent = 'Waiting';
+                finalSt.className = 'text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-900 text-slate-500';
+                finalIpPreview.textContent = 'তদন্ত শেষ হলে আসল উত্তর এখানে দেখাবে...';
+
+                stageStatusBadge.textContent = 'Status: Ready (অপেক্ষমাণ)';
+                stepCounter.textContent = 'ধাপ ০ / ৭';
+
+                drawConnections(-1);
+                moveDetectiveToNode('node-browser', '?');
+            }
+
+            // Execute a single step in the animation
+            function executeStep(index) {
+                if (index < 0 || index >= stepsData.length) return;
+                const step = stepsData[index];
+
+                // Clear active highlight from previous node, keep visited border
+                nodeIds.forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el.classList.contains('node-active')) {
+                        el.classList.remove('node-active');
+                        el.classList.add('node-visited');
+                    }
+                });
+
+                const targetNode = document.getElementById(step.nodeId);
+                targetNode.classList.add(step.nodeClass);
+
+                const statusEl = document.getElementById(step.statusElId);
+                if (statusEl) {
+                    statusEl.textContent = step.statusText;
+                    if (step.nodeClass === 'node-hit') {
+                        statusEl.className = 'mt-1.5 inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold';
+                    } else if (step.nodeClass === 'node-miss') {
+                        statusEl.className = 'mt-1.5 inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300';
+                    } else {
+                        statusEl.className = 'mt-1.5 inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold';
+                    }
+                }
+
+                // Move detective & highlight edge
+                moveDetectiveToNode(step.nodeId, step.badge);
+                drawConnections(step.edgeIndex, !!step.isSuccessReturn);
+
+                // Update Speech Box
+                speechTitle.textContent = step.title;
+                speechBody.innerHTML = step.body;
+                speechTechNote.innerHTML = `<i class="fa-solid fa-terminal text-sky-400"></i><span>${step.tech}</span>`;
+                stepCounter.textContent = `ধাপ ${index + 1} / ${stepsData.length}`;
+                stageStatusBadge.textContent = `Active: ${step.statusText}`;
+
+                // If final step, show IP summary & start TTL countdown
+                if (step.isFinal && liveDnsData) {
+                    const primary = liveDnsData.records[0];
+                    finalIpPreview.innerHTML = `<span class="text-emerald-300 font-bold">${primary.data}</span> <span class="text-slate-400">(${primary.type} • TTL: ${primary.ttl}s)</span>`;
+                    startTtlCountdown(primary.ttl);
+                    isRunning = false;
+                    btnStart.disabled = false;
+                    btnStart.innerHTML = '<i class="fa-solid fa-rotate-right"></i><span>আবার চালান</span>';
+                    btnNextStep.disabled = true;
+                    stageStatusBadge.textContent = 'Status: Resolved ✓';
+                }
+            }
+
+            // Advance to next step (used by both Auto-Play and Step-by-Step button)
+            function advanceStep() {
+                currentStepIndex++;
+                if (currentStepIndex < stepsData.length) {
+                    executeStep(currentStepIndex);
+
+                    if (!stepByStepToggle.checked && currentStepIndex < stepsData.length - 1) {
+                        const speed = parseFloat(speedSlider.value) || 1;
+                        const delayMs = Math.round(2300 / speed);
+                        autoTimer = setTimeout(advanceStep, delayMs);
+                    }
+                }
+            }
+
+            // Start Investigation Flow
+            async function startInvestigation() {
+                resetBoard();
+                const domain = cleanDomain(domainInput.value);
+                domainInput.value = domain;
+                const recordType = recordTypeSelect.value;
+                const cacheMode = cacheModeSelect.value;
+
+                isRunning = true;
+                btnStart.disabled = true;
+                btnStart.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>খোঁজা হচ্ছে...</span>';
+                stageStatusBadge.textContent = 'Status: Querying DNS...';
+
+                // Fetch real DNS data via Cloudflare DoH
+                liveDnsData = await fetchRealDns(domain, recordType);
+                renderDnsRecordsPanel(liveDnsData);
+
+                // Build animation steps
+                stepsData = buildSimulationSteps(domain, recordType, cacheMode, liveDnsData);
+
+                btnStart.innerHTML = '<i class="fa-solid fa-satellite-dish fa-pulse"></i><span>তদন্ত চলছে...</span>';
+                if (stepByStepToggle.checked) {
+                    btnNextStep.disabled = false;
+                }
+
+                // Kick off step 0
+                advanceStep();
+            }
+
+            // Event Listeners
+            btnStart.addEventListener('click', startInvestigation);
+
+            btnNextStep.addEventListener('click', () => {
+                if (isRunning && currentStepIndex < stepsData.length - 1) {
+                    advanceStep();
+                }
+            });
+
+            btnReset.addEventListener('click', () => {
+                resetBoard();
+                speechTitle.textContent = 'রিসেট সম্পন্ন হয়েছে!';
+                speechBody.innerHTML = 'নতুন কোনো ডোমেইন নাম লিখে বা রেকর্ড টাইপ পরিবর্তন করে আবার <strong>"তদন্ত শুরু করুন"</strong> বাটনে ক্লিক করুন।';
+                speechTechNote.innerHTML = '<i class="fa-solid fa-terminal text-sky-400"></i><span>Ready for new DNS investigation...</span>';
+            });
+
+            domainInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') startInvestigation();
+            });
+
+            domainInput.addEventListener('input', () => {
+                const domain = cleanDomain(domainInput.value);
+                const tld = extractTld(domain);
+                tldBadge.textContent = `TLD: ${tld}`;
+                tldNodeSub.textContent = `${tld} সার্ভার`;
+            });
+
+            // Quick preset domain buttons
+            document.querySelectorAll('.preset-domain').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    domainInput.value = btn.dataset.domain;
+                    domainInput.dispatchEvent(new Event('input'));
+                    startInvestigation();
+                });
+            });
+
+            // Speed slider UI
+            speedSlider.addEventListener('input', () => {
+                speedLabel.textContent = `${parseFloat(speedSlider.value).toFixed(2).replace(/\.00$/, '.0')}x`;
+            });
+
+            // Step-by-Step toggle mid-flight support
+            stepByStepToggle.addEventListener('change', () => {
+                if (!isRunning) return;
+                if (stepByStepToggle.checked) {
+                    if (autoTimer) clearTimeout(autoTimer);
+                    btnNextStep.disabled = false;
+                } else {
+                    btnNextStep.disabled = true;
+                    advanceStep();
+                }
+            });
+
+            // Raw JSON toggle
+            btnToggleJson.addEventListener('click', () => {
+                rawJsonBox.classList.toggle('hidden');
+            });
+
+            // Presentation Mode Toggle
+            const btnPresentationMode = document.getElementById('btn-presentation-mode');
+            btnPresentationMode.addEventListener('click', () => {
+                document.body.classList.toggle('presentation-mode');
+                const isPres = document.body.classList.contains('presentation-mode');
+                btnPresentationMode.classList.toggle('bg-sky-500/20', isPres);
+                btnPresentationMode.classList.toggle('border-sky-400', isPres);
+                setTimeout(() => {
+                    drawConnections(currentStepIndex >= 0 ? stepsData[currentStepIndex]?.edgeIndex : -1);
+                    if (currentStepIndex >= 0) {
+                        moveDetectiveToNode(stepsData[currentStepIndex].nodeId, stepsData[currentStepIndex].badge);
+                    } else {
+                        moveDetectiveToNode('node-browser', '?');
+                    }
+                }, 100);
+            });
+
+            // Educational Learning Deck Modal Controls
+            const learningModal = document.getElementById('learning-modal');
+            const btnOpenGuide = document.getElementById('btn-open-guide');
+            const btnCloseGuide = document.getElementById('btn-close-guide');
+
+            btnOpenGuide.addEventListener('click', () => learningModal.classList.remove('hidden'));
+            btnCloseGuide.addEventListener('click', () => learningModal.classList.add('hidden'));
+            learningModal.addEventListener('click', (e) => {
+                if (e.target === learningModal) learningModal.classList.add('hidden');
+            });
+
+            // Modal Tabs Switching
+            document.querySelectorAll('.deck-tab').forEach(tab => {
+                tab.addEventListener('click', () => {
+                    document.querySelectorAll('.deck-tab').forEach(t => {
+                        t.classList.remove('active', 'border-sky-400', 'text-sky-400');
+                        t.classList.add('border-transparent', 'text-slate-400');
+                    });
+                    tab.classList.add('active', 'border-sky-400', 'text-sky-400');
+                    tab.classList.remove('border-transparent', 'text-slate-400');
+
+                    const targetId = tab.dataset.tab;
+                    document.querySelectorAll('.deck-panel').forEach(panel => {
+                        panel.classList.toggle('hidden', panel.id !== targetId);
+                    });
+                });
+            });
+
+            // Responsive Resize Handler for SVG lines & Detective position
+            window.addEventListener('resize', () => {
+                const activeStep = stepsData[currentStepIndex];
+                drawConnections(activeStep ? activeStep.edgeIndex : -1, activeStep?.isSuccessReturn);
+                moveDetectiveToNode(activeStep ? activeStep.nodeId : 'node-browser', activeStep ? activeStep.badge : '?');
+            });
+
+            // Initial setup on load
+            setTimeout(() => {
+                resetBoard();
+            }, 80);
+        });
+    </script>
+</body>
+</html>
